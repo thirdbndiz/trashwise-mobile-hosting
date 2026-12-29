@@ -1,0 +1,41 @@
+name: Build TrashWise AI Scanner
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'ai-scanner-ci/**'
+      - '.github/workflows/build-ai-scanner.yml'
+permissions:
+  contents: read
+jobs:
+  build-scanner:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.14.4'
+      - name: Convert original model on CI
+        run: |
+          python -m pip install --only-binary=:all: 'tensorflow-cpu==2.22.1' Pillow
+          python ai-scanner-ci/build_model.py
+      - name: Prepare lightweight Linux runtime
+        run: |
+          mkdir -p staging/scanner-runtime/packages staging/ai_scanner out
+          python -m pip install --only-binary=:all: --no-compile --no-cache-dir --target staging/scanner-runtime/packages 'ai-edge-litert==2.5.0' 'numpy>=2,<3' 'Pillow>=12,<14'
+          cp ai-scanner-ci/scanner.py staging/ai_scanner/scanner.py
+      - name: Test Keras vs deployed LiteRT in a clean environment
+        run: |
+          python -m venv "$RUNNER_TEMP/trashwise-lite"
+          PYTHONPATH="$PWD/staging/scanner-runtime/packages" "$RUNNER_TEMP/trashwise-lite/bin/python" ai-scanner-ci/verify_runtime.py
+      - name: Package verified files
+        run: |
+          (cd staging && zip -q -r -6 ../out/scanner-runtime.zip scanner-runtime)
+          cp staging/ai_scanner/scanner.py out/scanner.py
+          ls -lh out
+      - uses: actions/upload-artifact@v4
+        with:
+          name: TrashWise-AI-Scanner
+          path: out/
+          if-no-files-found: error
