@@ -14,10 +14,10 @@ jobs:
     timeout-minutes: 45
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
 
       - name: Setup Java
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: '17'
@@ -26,6 +26,7 @@ jobs:
         uses: subosito/flutter-action@v2
         with:
           channel: stable
+          flutter-version: '3.35.7'
 
       - name: Install dependencies
         run: flutter pub get
@@ -38,3 +39,4 @@ jobs:
         with:
           name: TrashWise-APK
           path: build/app/outputs/flutter-apk/app-release.apk
+
