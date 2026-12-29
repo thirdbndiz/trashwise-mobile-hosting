@@ -1,4 +1,4 @@
-name: Build TrashWise AI Scanner
+﻿name: Build TrashWise AI Scanner
 on:
   workflow_dispatch:
   push:
@@ -15,11 +15,14 @@ jobs:
       - uses: actions/checkout@v6
       - uses: actions/setup-python@v6
         with:
-          python-version: '3.14.4'
+          python-version: '3.12'
       - name: Convert original model on CI
         run: |
-          python -m pip install --only-binary=:all: 'tensorflow-cpu==2.22.1' Pillow
+          python -m pip install --only-binary=:all: 'tensorflow-cpu==2.22.1' 'numpy==2.2.6' Pillow
           python ai-scanner-ci/build_model.py
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.14.4'
       - name: Prepare lightweight Linux runtime
         run: |
           mkdir -p staging/scanner-runtime/packages staging/ai_scanner out
@@ -39,3 +42,4 @@ jobs:
           name: TrashWise-AI-Scanner
           path: out/
           if-no-files-found: error
+
