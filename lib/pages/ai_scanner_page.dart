@@ -55,23 +55,45 @@ class _AIScannerPageState extends State<AIScannerPage> {
   }
 
   Future<void> _analyzeImage() async {
-    if(_selectedImageBytes==null || _isAnalyzing)return;
-    setState(()=>_isAnalyzing=true);
+    final imageBytes = _selectedImageBytes;
+    if (imageBytes == null || _isAnalyzing) return;
+    setState(() => _isAnalyzing = true);
     try {
-      final r=await TWApi.multipart('POST','/ai-scanner/predict',fileField:'file',files:[_selectedImageBytes!]);
-      final d=TWApi.map(r['data']); final p=TWApi.map(d['prediksi_utama']);
-      final rec=d['analisis_rekomendasi'];
-      if(!mounted)return;
+      final response = await TWApi.multipart(
+        'POST',
+        '/ai-scanner/predict',
+        fileField: 'file',
+        files: [imageBytes],
+      );
+      final data = TWApi.map(response['data']);
+      if (data.isEmpty) {
+        throw const ApiError('Hasil pemindaian belum tersedia.');
+      }
+      if (!mounted) return;
       await HistoryCubit.instance.refresh();
-      if(!mounted)return;
-      showModalBottomSheet<void>(context:context,isScrollControlled:true,showDragHandle:true,builder:(c)=>SafeArea(child:SingleChildScrollView(padding:const EdgeInsets.all(24),child:Column(crossAxisAlignment:CrossAxisAlignment.start,mainAxisSize:MainAxisSize.min,children:[
-        const Text('Hasil AI Scanner',style:TextStyle(fontWeight:FontWeight.bold,fontSize:22)),
-        const SizedBox(height:12),Text(TWApi.str(p['nama_kategori']??p['label_model']),style:const TextStyle(fontSize:19,fontWeight:FontWeight.bold)),
-        Text('Confidence: ${p['confidence']}'),const SizedBox(height:16),
-        Text(rec is Map ? rec.entries.map((e)=>'${e.key}: ${e.value}').join('\n\n') : TWApi.str(rec,'Tidak ada rekomendasi.')),
-      ]))));
-    }catch(e){if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(e.toString())));}
-    finally {if(mounted)setState(()=>_isAnalyzing=false);}
+      if (!mounted) return;
+
+      await showModalBottomSheet<void>(
+        context: context,
+        isScrollControlled: true,
+        showDragHandle: true,
+        useSafeArea: true,
+        backgroundColor: TW.surface,
+        constraints: const BoxConstraints(maxWidth: 680),
+        shape: const RoundedRectangleBorder(
+          borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
+        ),
+        builder: (_) => AIScannerResultSheet(data: data),
+      );
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(error.toString())),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _isAnalyzing = false);
+    }
   }
 
   @override
@@ -443,6 +465,323 @@ class _TipRow extends StatelessWidget {
             child: TText(text, style: TextStyle(color: TW.muted, fontSize: 12.5, height: 1.4)),
           ),
         ],
+      ),
+    );
+  }
+}
+
+/// Displays the real prediction and recommendation fields returned by FastAPI.
+/// No prediction scores, categories, or recommendations are hardcoded.
+class AIScannerResultSheet extends StatelessWidget {
+  const AIScannerResultSheet({super.key, required this.data});
+
+  final Map<String, dynamic> data;
+  static const _green = Color(0xFF239E78);
+
+  String _text(dynamic value) => value?.toString().trim() ?? '';
+
+  String _localized(String indonesia, String english) =>
+      LanguageCubit.instance.isEnglish ? english : indonesia;
+
+  String _percent(dynamic value) {
+    final number = value is num ? value.toDouble() : double.tryParse(_text(value));
+    if (number == null || !number.isFinite) return '—';
+    return '${number.toStringAsFixed(1)}%';
+  }
+
+  List<String> _labels(dynamic value) {
+    if (value is List) {
+      return value.map(_text).where((label) => label.isNotEmpty).toList();
+    }
+    final label = _text(value);
+    return label.isEmpty ? <String>[] : <String>[label];
+  }
+
+  String _categoryName(Map<String, dynamic> group) =>
+      _text(TWApi.map(group['kategori'])['nama_kategori']);
+
+  Widget _heading(String id, String en) => Text(
+        _localized(id, en),
+        style: TextStyle(
+          color: TW.ink,
+          fontSize: 15,
+          fontWeight: FontWeight.w800,
+        ),
+      );
+
+  Widget _candidateChip(Map<String, dynamic> candidate) {
+    final label = _text(candidate['label']);
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+      decoration: BoxDecoration(
+        color: TW.pale,
+        borderRadius: BorderRadius.circular(22),
+      ),
+      child: Text(
+        '$label (${_percent(candidate['confidence'])})',
+        style: TextStyle(
+          color: TW.ink,
+          fontSize: 12,
+          fontWeight: FontWeight.w700,
+        ),
+      ),
+    );
+  }
+
+  Widget _recommendation(Map<String, dynamic> recommendation) {
+    final title = _text(recommendation['judul']);
+    final description = _text(recommendation['deskripsi']);
+    return Container(
+      width: double.infinity,
+      margin: const EdgeInsets.only(bottom: 8),
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+      decoration: BoxDecoration(
+        color: TW.page,
+        borderRadius: BorderRadius.circular(15),
+        border: Border.all(color: TW.line),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          if (title.isNotEmpty)
+            TText(
+              title,
+              style: TextStyle(
+                color: TW.ink,
+                fontSize: 14,
+                fontWeight: FontWeight.w800,
+              ),
+            ),
+          if (title.isNotEmpty && description.isNotEmpty)
+            const SizedBox(height: 5),
+          if (description.isNotEmpty)
+            TText(
+              description,
+              style: TextStyle(
+                color: TW.muted,
+                fontSize: 13,
+                height: 1.45,
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final prediction = TWApi.map(data['prediksi_utama']);
+    final label = _text(prediction['label_model']);
+    final category = _text(prediction['nama_kategori']);
+    final candidates = TWApi.rows(data['kandidat_prediksi'])
+        .where((candidate) => _text(candidate['label']).isNotEmpty)
+        .toList();
+    final groups = TWApi.rows(data['analisis_rekomendasi']);
+
+    Map<String, dynamic>? primaryGroup;
+    for (final group in groups) {
+      final isPrimaryLabel =
+          label.isNotEmpty && _labels(group['label_model']).contains(label);
+      final isPrimaryCategory =
+          category.isNotEmpty && _categoryName(group) == category;
+      if (isPrimaryLabel || isPrimaryCategory) {
+        primaryGroup = group;
+        break;
+      }
+    }
+
+    final groupCategory =
+        TWApi.map(primaryGroup == null ? null : primaryGroup['kategori']);
+    final groupName = _text(groupCategory['nama_kategori']);
+    final description = _text(groupCategory['deskripsi']);
+    final recommendations = TWApi.rows(
+      primaryGroup == null ? null : primaryGroup['rekomendasi'],
+    );
+    final otherGroups = groups.where((group) {
+      return !identical(group, primaryGroup) &&
+          _categoryName(group).isNotEmpty &&
+          TWApi.rows(group['rekomendasi']).isNotEmpty;
+    }).toList();
+
+    final title = category.isNotEmpty
+        ? category
+        : groupName.isNotEmpty
+            ? groupName
+            : label.isNotEmpty
+                ? label
+                : _localized('Tidak diketahui', 'Unknown');
+
+    final confidenceLabel = _localized('Keyakinan AI', 'AI confidence');
+    final classLabel = _localized('Kelas', 'Class');
+    final confidence = _percent(prediction['confidence']);
+
+    return SafeArea(
+      top: false,
+      child: ConstrainedBox(
+        constraints: BoxConstraints(
+          maxHeight: MediaQuery.sizeOf(context).height * .79,
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Flexible(
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.fromLTRB(22, 4, 22, 10),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.center,
+                      children: [
+                        Container(
+                          width: 52,
+                          height: 52,
+                          decoration: BoxDecoration(
+                            color: _green.withValues(alpha: .12),
+                            borderRadius: BorderRadius.circular(16),
+                          ),
+                          child: const Icon(
+                            Icons.verified_rounded,
+                            color: _green,
+                            size: 30,
+                          ),
+                        ),
+                        const SizedBox(width: 13),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              TText(
+                                title,
+                                style: TextStyle(
+                                  color: TW.ink,
+                                  fontSize: 22,
+                                  fontWeight: FontWeight.w800,
+                                ),
+                              ),
+                              const SizedBox(height: 4),
+                              Text(
+                                label.isEmpty
+                                    ? '$confidenceLabel: $confidence'
+                                    : '$confidenceLabel: $confidence • $classLabel $label',
+                                style: const TextStyle(
+                                  color: _green,
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                    if (description.isNotEmpty) ...[
+                      const SizedBox(height: 16),
+                      TText(
+                        description,
+                        style: TextStyle(
+                          color: TW.muted,
+                          fontSize: 14,
+                          height: 1.5,
+                        ),
+                      ),
+                    ],
+                    if (candidates.isNotEmpty) ...[
+                      const SizedBox(height: 20),
+                      _heading('Kandidat Prediksi', 'Prediction Candidates'),
+                      const SizedBox(height: 9),
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 8,
+                        children: candidates.map(_candidateChip).toList(),
+                      ),
+                    ],
+                    const SizedBox(height: 22),
+                    _heading('Rekomendasi Pengelolaan', 'Waste Management Recommendations'),
+                    const SizedBox(height: 10),
+                    if (recommendations.isEmpty)
+                      Text(
+                        _localized(
+                          'Belum ada rekomendasi untuk hasil prediksi utama ini.',
+                          'No recommendations are available for this primary prediction yet.',
+                        ),
+                        style: TextStyle(color: TW.muted, height: 1.45),
+                      )
+                    else
+                      ...recommendations.map(_recommendation),
+                    if (otherGroups.isNotEmpty)
+                      Theme(
+                        data: Theme.of(context).copyWith(
+                          dividerColor: Colors.transparent,
+                        ),
+                        child: ExpansionTile(
+                          tilePadding: EdgeInsets.zero,
+                          childrenPadding: EdgeInsets.zero,
+                          textColor: TW.ink,
+                          collapsedTextColor: TW.ink,
+                          iconColor: TW.muted,
+                          collapsedIconColor: TW.muted,
+                          title: Text(
+                            _localized(
+                              'Rekomendasi kategori lain',
+                              'Other category recommendations',
+                            ),
+                            style: const TextStyle(
+                              fontSize: 14,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                          children: [
+                            for (final group in otherGroups) ...[
+                              Align(
+                                alignment: Alignment.centerLeft,
+                                child: Padding(
+                                  padding: const EdgeInsets.only(bottom: 8),
+                                  child: TText(
+                                    _categoryName(group),
+                                    style: TextStyle(
+                                      color: TW.ink,
+                                      fontWeight: FontWeight.w800,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                              ...TWApi.rows(group['rekomendasi'])
+                                  .map(_recommendation),
+                            ],
+                          ],
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(22, 8, 22, 16),
+              child: SizedBox(
+                width: double.infinity,
+                height: 50,
+                child: FilledButton(
+                  onPressed: () => Navigator.of(context).pop(),
+                  style: FilledButton.styleFrom(
+                    backgroundColor: const Color(0xFF1677FF),
+                    foregroundColor: Colors.white,
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(15),
+                    ),
+                  ),
+                  child: const TText(
+                    'Tutup',
+                    style: TextStyle(
+                      fontSize: 15,
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }
