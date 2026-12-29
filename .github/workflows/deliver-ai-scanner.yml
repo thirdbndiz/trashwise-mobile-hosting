@@ -1,0 +1,38 @@
+﻿name: Deliver TrashWise AI Scanner
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/deliver-ai-scanner.yml'
+
+permissions:
+  actions: read
+  contents: write
+
+jobs:
+  deliver:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Retrieve successful scanner artifact
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          RUN_ID=$(gh run list --workflow build-ai-scanner.yml --status success --limit 1 --json databaseId --jq '.[0].databaseId')
+          test -n "$RUN_ID"
+          gh run download "$RUN_ID" -n TrashWise-AI-Scanner -D delivery-scanner
+
+      - name: Store files in download branch
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          BRANCH="scanner-download-${GITHUB_RUN_ID}"
+          git switch --orphan "$BRANCH"
+          if [ "$(stat -c%s delivery-scanner/scanner-runtime.zip)" -gt 94371840 ]; then
+            split -b 40M -d -a 3 delivery-scanner/scanner-runtime.zip delivery-scanner/runtime.part.
+            rm delivery-scanner/scanner-runtime.zip
+          fi
+          git add -f delivery-scanner/
+          git commit -m "Store verified AI Scanner files"
+          git push origin "HEAD:refs/heads/$BRANCH"
