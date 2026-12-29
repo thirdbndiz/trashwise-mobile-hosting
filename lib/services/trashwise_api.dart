@@ -1,4 +1,4 @@
-import 'dart:convert';
+﻿import 'dart:convert';
 import 'dart:math';
 import 'dart:typed_data';
 import 'package:flutter/foundation.dart';
@@ -83,10 +83,10 @@ class TWApi {
   }
   static String plain(dynamic v) => str(v).replaceAll(RegExp(r'<(script|style)\b[^>]*>[\s\S]*?</\1>',caseSensitive:false),'').replaceAll(RegExp(r'</(p|div|li|h[1-6])>|<br\s*/?>',caseSensitive:false),'\n').replaceAll(RegExp(r'<[^>]*>'),'').replaceAll('&nbsp;',' ').replaceAll('&amp;','&').replaceAll('&lt;','<').replaceAll('&gt;','>').trim();
 }
-Widget twImage(String path,{BoxFit fit=BoxFit.cover,double? width,double? height,Widget Function(BuildContext,Object,StackTrace?)? errorBuilder}) {
+Widget twImage(String path,{BoxFit fit=BoxFit.cover,AlignmentGeometry alignment=Alignment.center,FilterQuality filterQuality=FilterQuality.medium,double? width,double? height,Widget Function(BuildContext,Object,StackTrace?)? errorBuilder}) {
   Widget err(BuildContext c,Object e,StackTrace? s)=>errorBuilder?.call(c,e,s)??const Center(child:Icon(Icons.image_outlined,size:38,color:Colors.blueGrey));
-  return path.startsWith('http') ? Image.network(path,fit:fit,width:width,height:height,errorBuilder:err) :
-    path.isEmpty ? errPlaceholder(width,height) : Image.asset(path,fit:fit,width:width,height:height,errorBuilder:err);
+  return path.startsWith('http') ? Image.network(path,fit:fit,alignment:alignment,filterQuality:filterQuality,width:width,height:height,errorBuilder:err) :
+    path.isEmpty ? errPlaceholder(width,height) : Image.asset(path,fit:fit,alignment:alignment,filterQuality:filterQuality,width:width,height:height,errorBuilder:err);
 }
 Widget errPlaceholder(double? w,double? h)=>SizedBox(width:w,height:h,child:const Center(child:Icon(Icons.image_outlined,size:38,color:Colors.blueGrey)));
 
@@ -96,5 +96,6 @@ Map<String,dynamic> wartaMap(Map<String,dynamic> r) {
   return {'id':r['id_artikel']??r['id'],'category':TWApi.str(r['nama_kategori'],'Lingkungan'),
     'title':TWApi.str(r['judul']??r['title']),'date':TWApi.str(r['published_at']).split('T').first,
     'summary':TWApi.plain(r['ringkasan']??r['excerpt']),'content':body,'body':body.split(RegExp(r'\n+')).where((s)=>s.trim().isNotEmpty).toList(),
-    'image':image,'imageAsset':image,'views':TWApi.str(r['views_count'],'—'),'icon':Icons.article_outlined,'color':const Color(0xFF1677FF)};
+    'image':image,'imageAsset':image,'views':TWApi.str(r['views_count'],'â€”'),'icon':Icons.article_outlined,'color':const Color(0xFF1677FF)};
 }
+

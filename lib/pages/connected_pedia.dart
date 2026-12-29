@@ -1,4 +1,4 @@
-import 'dart:async';
+﻿import 'dart:async';
 import 'package:flutter/material.dart';
 import '../services/trashwise_api.dart';
 import '../services/activity_history.dart';
@@ -9,7 +9,7 @@ class _DataList extends StatefulWidget {
   final String path;
   final Widget Function(List<Map<String,dynamic>>,VoidCallback) builder;
   final Widget? fallback;
-  const _DataList({required this.path,required this.builder,this.fallback});
+  const _DataList({super.key,required this.path,required this.builder,this.fallback});
   @override State<_DataList> createState()=>_DataListState();
 }
 class _DataListState extends State<_DataList>{
@@ -20,7 +20,7 @@ class _DataListState extends State<_DataList>{
   @override Widget build(BuildContext context)=>FutureBuilder<Map<String,dynamic>>(future:future,builder:(c,s){
     if(s.connectionState==ConnectionState.waiting)return const Padding(padding:EdgeInsets.all(36),child:Center(child:CircularProgressIndicator()));
     if(s.hasError){
-      if(const bool.fromEnvironment('TRASHWISE_ALLOW_LOCAL_DEMO', defaultValue: false) && s.error is ApiError && (s.error as ApiError).unsupported && widget.fallback!=null)return Column(children:[const Text('Mode demo lokal — tidak tersimpan ke server'),widget.fallback!]);
+      if(const bool.fromEnvironment('TRASHWISE_ALLOW_LOCAL_DEMO', defaultValue: false) && s.error is ApiError && (s.error as ApiError).unsupported && widget.fallback!=null)return Column(children:[const Text('Mode demo lokal â€” tidak tersimpan ke server'),widget.fallback!]);
       return Column(children:[Text(s.error.toString()),TextButton(onPressed:reload,child:const Text('Coba lagi'))]);
     }
     return widget.builder(TWApi.rows(s.data?['data']),reload);
@@ -40,15 +40,15 @@ class ConnectedPediaContent extends StatelessWidget{
       Row(children:[Expanded(child:Text(tab==0?'Materi edukasi':tab==1?'Level kuis':'Permainan',style:TextStyle(fontSize:20,fontWeight:FontWeight.w900,color:TW.ink))),IconButton(tooltip:'Muat ulang',onPressed:reload,icon:const Icon(Icons.refresh))]),
       if(rows.isEmpty)const Padding(padding:EdgeInsets.all(24),child:Text('Belum ada konten aktif dari admin.')),
       if(tab==0) for(final level in rows)...[
-        Padding(padding:const EdgeInsets.symmetric(vertical:12),child:Text('${level['nama_level']} · ${level['materi_selesai']}/${level['total_materi']}',style:const TextStyle(fontWeight:FontWeight.bold,fontSize:17))),
+        Padding(padding:const EdgeInsets.symmetric(vertical:12),child:Text('${level['nama_level']} Â· ${level['materi_selesai']}/${level['total_materi']}',style:const TextStyle(fontWeight:FontWeight.bold,fontSize:17))),
         for(final m in TWApi.rows(level['materi'])) _card(TWApi.str(m['judul_materi']),'${m['deskripsi']??''}\n${m['status_progres']=='selesai'?'Selesai':'${m['poin_reward']} poin'}',Icons.menu_book_outlined,m['akses']==true?()async{
           await Navigator.push(context,MaterialPageRoute(builder:(_)=>_Lesson(id:TWApi.number(m['id_materi']))));reload();
         }:null,image:TWApi.media(TWApi.str(m['gambar_sampul'])))
       ],
-      if(tab==1)for(final level in rows)_card(TWApi.str(level['nama_level']),'${level['status']??''} · Level ${level['nomor_level']}',Icons.quiz_outlined,level['status']=='terkunci'?null:()async{
+      if(tab==1)for(final level in rows)_card(TWApi.str(level['nama_level']),'${level['status']??''} Â· Level ${level['nomor_level']}',Icons.quiz_outlined,level['status']=='terkunci'?null:()async{
         await Navigator.push(context,MaterialPageRoute(builder:(_)=>_QuizList(level:level)));reload();
       }),
-      if(tab==2)for(final game in rows)_card(TWApi.str(game['nama_permainan']),'${game['deskripsi']}\n${game['poin_reward']} poin · ${game['jumlah_item']} tugas',Icons.sports_esports_outlined,()async{
+      if(tab==2)for(final game in rows)_card(TWApi.str(game['nama_permainan']),'${game['deskripsi']}\n${game['poin_reward']} poin Â· ${game['jumlah_item']} tugas',Icons.sports_esports_outlined,()async{
         try{
           final session=TWApi.map((await TWApi.post('/trashpedia/permainan/${game['id_permainan']}/mulai'))['data']);
           if(!context.mounted)return;
@@ -90,7 +90,7 @@ class _QuizList extends StatelessWidget{
   const _QuizList({required this.level});
   @override Widget build(BuildContext context)=>Scaffold(appBar:AppBar(title:Text(TWApi.str(level['nama_level']))),body:SingleChildScrollView(padding:const EdgeInsets.all(18),child:_DataList(path:'/trashpedia/level/${level['id_level']}/kuis',builder:(rows,reload)=>Column(children:[
     if(rows.isEmpty)const Text('Belum ada kuis aktif'),
-    for(final q in rows)_card(TWApi.str(q['judul_kuis']),'${q['jumlah_soal']} soal · ${q['status']}',Icons.quiz,q['status']=='terkunci'?null:()async{
+    for(final q in rows)_card(TWApi.str(q['judul_kuis']),'${q['jumlah_soal']} soal Â· ${q['status']}',Icons.quiz,q['status']=='terkunci'?null:()async{
       try{
         final r=await TWApi.get('/trashpedia/kuis/${q['id_kuis']}/soal');
         if(!context.mounted)return;
@@ -172,3 +172,4 @@ class _GameSessionState extends State<_GameSession>{
     FilledButton(onPressed:!busy&&!finished&&(answers.length==total||seconds==0)?submit:null,child:const Text('Kirim hasil'))
   ]));
 }
+
