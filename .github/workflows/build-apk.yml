@@ -1,0 +1,40 @@
+﻿name: Build TrashWise APK
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Setup Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+
+      - name: Install dependencies
+        run: flutter pub get
+
+      - name: Build APK
+        run: flutter build apk --release --dart-define=TRASHWISE_API_URL=https://trashwise-pi.app.sikc.net --dart-define=TRASHWISE_WEB_URL=https://trashwise.app.sikc.net
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: TrashWise-APK
+          path: build/app/outputs/flutter-apk/app-release.apk
