@@ -98,13 +98,33 @@ class _HomePageState extends State<HomePage> {
     },
   ];
 
+  final _sampleNews = <Map<String,dynamic>>[];
+  List<Map<String,dynamic>> _mergeNews(List<Map<String,dynamic>> real) {
+    final titles=real.map((a)=>TWApi.str(a['title']).trim().toLowerCase()).toSet();
+    return [
+      ...real,
+      for (final a in _sampleNews)
+        if (!titles.contains(TWApi.str(a['title']).trim().toLowerCase()))
+          {...a,'demo':true,'id':null,'title':"Contoh · ${a['title']}",
+            'image':a['imageAsset'],'views':'—','body':<String>[TWApi.str(a['content'])]},
+    ];
+  }
   @override
-  void initState(){super.initState();news.clear();_refreshHome();}
+  void initState(){
+    super.initState();
+    _sampleNews.addAll(news.map((a)=>Map<String,dynamic>.from(a)));
+    final initial=_mergeNews([]);
+    news..clear()..addAll(initial);
+    _refreshHome();
+  }
   Future<void> _refreshHome() async {
     HistoryCubit.instance.refresh();
     try {
       final list=TWApi.rows((await TWApi.get('/warta/sinkron/artikel?limit=20'))['data']).map(wartaMap).toList();
-      if(mounted)setState(()=>news..clear()..addAll(list));
+      if(mounted){
+        final merged=_mergeNews(list);
+        setState(()=>news..clear()..addAll(merged));
+      }
     }catch(e){if(mounted)debugPrint('Warta homepage: $e');}
   }
   @override

@@ -36,7 +36,7 @@ class _ReMarketPageState extends State<ReMarketPage> {
     {'name': 'Lainnya', 'icon': Icons.more_horiz},
   ];
 
-  final products = <Map<String, dynamic>>[
+  final _demoCatalog = <Map<String, dynamic>>[
     {
       'name': 'Tas Anyaman Koran',
       'seller': 'Kreasi Hijau Bandung',
@@ -83,11 +83,29 @@ class _ReMarketPageState extends State<ReMarketPage> {
     },
   ];
 
+  final products = <Map<String, dynamic>>[];
+  final _categoryDefaults = <Map<String, dynamic>>[];
+  bool _isDemo(Map<String,dynamic> p) => p['demo'] == true || TWApi.number(p['id']) <= 0;
+  String _productLabel(Map<String,dynamic> p) =>
+      _isDemo(p) ? "Contoh · ${p['name']}" : TWApi.str(p['name']);
+  List<Map<String,dynamic>> _mergeDemo(List<Map<String,dynamic>> real) {
+    final names = real.map((p) => TWApi.str(p['name']).trim().toLowerCase()).toSet();
+    return [
+      ...real,
+      for (final sample in _demoCatalog)
+        if (!names.contains(TWApi.str(sample['name']).trim().toLowerCase()))
+          {...sample, 'demo': true, 'quantity': 0,
+            'favorite': products.any((p) => _isDemo(p) && p['name']==sample['name'] && p['favorite']==true)},
+    ];
+  }
+
   StreamSubscription<HistoryState>? _historySub;
 
   @override
   void initState() {
     super.initState();
+    _categoryDefaults.addAll(categories);
+    products.addAll(_mergeDemo([]));
     _loadCatalog();
     _historySub = HistoryCubit.instance.stream.listen((_) => _refreshPoints());
   }
@@ -130,30 +148,62 @@ class _ReMarketPageState extends State<ReMarketPage> {
   String? _error;
   String? _checkoutKey;
   Future<void> _loadCatalog() async {
-    try {
-      final data=TWApi.rows((await TWApi.get('/remarket/sinkron/produk?limit=100'))['data']);
-      final cart=TWApi.rows((await TWApi.get('/remarket/sinkron/keranjang'))['data']);
-      final favorites=TWApi.rows((await TWApi.get('/remarket/sinkron/favorit'))['data']);
-      if(!mounted)return;
-      final all={for(final row in data) TWApi.number(row['id_produk']):row,for(final row in cart) TWApi.number(row['id_produk']):row};
-      setState(() {
-        products.clear();
-        for(final e in all.entries){
-          final p=e.value;final id=e.key;final matches=cart.where((c)=>TWApi.number(c['id_produk'])==id);
-          products.add({'id':id,'name':TWApi.str(p['nama_produk']??p['name']),'seller':TWApi.str(p['nama_penjual'],'Penjual TrashWise'),
-            'price':TWApi.number(p['harga_poin']??p['price_points'])*100,'category':TWApi.str(p['nama_kategori']??p['category'],'Lainnya'),
-            'image':TWApi.media(TWApi.str(p['url_gambar']??p['gambar']),website:true),'icon':Icons.shopping_bag_outlined,
-            'favorite':favorites.any((f)=>TWApi.number(f['id_produk'])==id),'quantity':matches.isEmpty?0:TWApi.number(matches.first['jumlah']),
-            'selected':true,'stock':TWApi.number(p['stok']??p['stock'])});
-        }
-        categories..clear()..add({'name':'Semua','icon':Icons.grid_view_rounded});
-        for(final cat in products.map((p)=>p['category']).toSet()) { categories.add({'name':cat,'icon':Icons.category_outlined}); }
-        selectedCategory=0;_loading=false;_error=null;
-      });
-      await HistoryCubit.instance.refresh();
-    }catch(e){if(mounted)setState((){products.clear();_loading=false;_error=e.toString();});}
+    if (mounted) setState(() { _loading = true; _error = null; });
+    final errors = <String>[];
+    Future<List<Map<String,dynamic>>?> fetch(String path, String label) async {
+      try {
+        return TWApi.rows((await TWApi.get(path))['data']);
+      } catch (_) {
+        errors.add(label);
+        return null;
+      }
+    }
+    final responses = await Future.wait([
+      fetch('/remarket/sinkron/produk?limit=100', 'katalog'),
+      fetch('/remarket/sinkron/keranjang', 'keranjang'),
+      fetch('/remarket/sinkron/favorit', 'favorit'),
+    ]);
+    if (!mounted) return;
+    final data = responses[0];
+    final cart = responses[1];
+    final favorites = responses[2];
+    final old = {for (final p in products.where((p) => !_isDemo(p))) TWApi.number(p['id']): p};
+    final all = <int,Map<String,dynamic>>{
+      for (final row in data ?? <Map<String,dynamic>>[])
+        if (TWApi.number(row['id_produk']) > 0) TWApi.number(row['id_produk']):row,
+      for (final row in cart ?? <Map<String,dynamic>>[])
+        if (TWApi.number(row['id_produk']) > 0) TWApi.number(row['id_produk']):row,
+    };
+    final real = <Map<String,dynamic>>[];
+    if (data == null) real.addAll(old.values.where((p) => !all.containsKey(TWApi.number(p['id']))));
+    for (final e in all.entries) {
+      final p=e.value; final id=e.key;
+      final matches=(cart ?? <Map<String,dynamic>>[]).where((c)=>TWApi.number(c['id_produk'])==id);
+      real.add({'id':id,'name':TWApi.str(p['nama_produk']??p['name']),'seller':TWApi.str(p['nama_penjual'],'Penjual TrashWise'),
+        'price':TWApi.number(p['harga_poin']??p['price_points'])*100,'category':TWApi.str(p['nama_kategori']??p['category'],'Lainnya'),
+        'image':TWApi.media(TWApi.str(p['url_gambar']??p['gambar']),website:true),'icon':Icons.shopping_bag_outlined,
+        'favorite':favorites == null ? (old[id]?['favorite']==true) : favorites.any((f)=>TWApi.number(f['id_produk'])==id),
+        'quantity':cart == null ? TWApi.number(old[id]?['quantity']) : (matches.isEmpty?0:TWApi.number(matches.first['jumlah'])),
+        'selected':old[id]?['selected'] ?? true,'stock':TWApi.number(p['stok']??p['stock'])});
+    }
+    final merged = _mergeDemo(real);
+    setState(() {
+      products..clear()..addAll(merged);
+      categories..clear()..addAll(_categoryDefaults);
+      final existing = categories.map((c)=>c['name']).toSet();
+      for (final cat in products.map((p)=>p['category']).toSet()) {
+        if (existing.add(cat)) categories.add({'name':cat,'icon':Icons.category_outlined});
+      }
+      selectedCategory=0; _loading=false;
+      _error=errors.isEmpty?null:'Belum dapat memuat ${errors.join(', ')} dari server. Data contoh tetap tersedia.';
+    });
+    try { await HistoryCubit.instance.refresh(); } catch (_) {}
   }
   Future<void> toggleFavorite(Map<String,dynamic> product) async {
+    if (_isDemo(product)) {
+      if (mounted) setState(()=>product['favorite']=product['favorite']!=true);
+      return;
+    }
     if(_busy)return;_busy=true;
     final v=product['favorite']!=true;
     try {
@@ -163,6 +213,10 @@ class _ReMarketPageState extends State<ReMarketPage> {
     }catch(e){if(mounted)notify(e.toString());}finally{_busy=false;}
   }
   Future<void> _quantity(Map<String,dynamic> p,int quantity) async {
+    if (_isDemo(p)) {
+      if (mounted) notify('Produk contoh — belum tersedia untuk transaksi.');
+      return;
+    }
     if(_busy)return;_busy=true;
     try {
       final path='/remarket/sinkron/keranjang/${p['id']}';
@@ -175,6 +229,7 @@ class _ReMarketPageState extends State<ReMarketPage> {
     for(final p in items.toList()){await _quantity(p,0);}
   }
   Future<void> _checkout() async {
+    if (selectedCartProducts.isEmpty || selectedCartProducts.any(_isDemo)) return;
     if(_busy)return;_busy=true;
     try{
       _checkoutKey??=TWApi.uuid();
@@ -197,7 +252,7 @@ class _ReMarketPageState extends State<ReMarketPage> {
   }
 
   List<Map<String, dynamic>> get cartProducts => products
-      .where((product) => (product['quantity'] as int) > 0)
+      .where((product) => !_isDemo(product) && (product['quantity'] as int) > 0)
       .toList();
 
   List<Map<String, dynamic>> get selectedCartProducts => cartProducts
@@ -259,7 +314,6 @@ class _ReMarketPageState extends State<ReMarketPage> {
 
   @override
   Widget build(BuildContext context) {
-    if(_loading || _error!=null) return Scaffold(appBar:AppBar(title:const Text('ReMarket'),leading:IconButton(icon:const Icon(Icons.arrow_back),onPressed:widget.onBack??()=>Navigator.maybePop(context))),body:Center(child:_loading?const CircularProgressIndicator():Column(mainAxisSize:MainAxisSize.min,children:[Text(_error!),TextButton(onPressed:(){setState(()=>_loading=true);_loadCatalog();},child:const Text('Coba lagi'))])));
     return Scaffold(
       backgroundColor: TW.page,
       body: SafeArea(
@@ -476,6 +530,14 @@ class _ReMarketPageState extends State<ReMarketPage> {
           ),
         ),
 
+        if (_loading || _error != null)
+          SliverToBoxAdapter(child: Padding(
+            padding: EdgeInsets.symmetric(horizontal: horizontalPadding, vertical: 4),
+            child: _loading ? const LinearProgressIndicator() : Row(children: [
+              Expanded(child: Text(_error!, style: TextStyle(color: TW.muted, fontSize: 12))),
+              TextButton(onPressed: _loadCatalog, child: const Text('Muat ulang')),
+            ]),
+          )),
         // CATEGORIES
         SliverToBoxAdapter(
           child: SizedBox(
@@ -656,7 +718,7 @@ class _ReMarketPageState extends State<ReMarketPage> {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   TText(
-                    product['name'] as String,
+                    _productLabel(product),
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
@@ -757,13 +819,10 @@ class _ReMarketPageState extends State<ReMarketPage> {
                 tooltip: 'Hapus semua favorit',
                 onPressed: items.isEmpty
                     ? null
-                    : () {
-                        setState(() {
-                          for (final product in products) {
-                            product['favorite'] = false;
-                          }
-                        });
-                        notify('Semua favorit dihapus');
+                    : () async {
+                        for (final product in items.toList()) {
+                          if (product['favorite'] == true) await toggleFavorite(product);
+                        }
                       },
                 icon: Icon(Icons.delete_outline, color: TW.ink),
               ),
@@ -874,17 +933,15 @@ class _ReMarketPageState extends State<ReMarketPage> {
                             ),
                           ),
                           TextButton(
-                            onPressed: () {
-                              setState(() {
-                                for (final product in items) {
-                                  if ((product['quantity'] as int) == 0) {
-                                    product['selected'] = true;
-                                  }
-                                  product['quantity'] =
-                                      (product['quantity'] as int) + 1;
-                                }
-                              });
-                              notify('${items.length} produk ditambahkan ke keranjang');
+                            onPressed: () async {
+                              final realItems = items.where((p)=>!_isDemo(p)).toList();
+                              if (realItems.isEmpty) {
+                                if (mounted) notify('Produk contoh tidak dapat ditransaksikan.');
+                                return;
+                              }
+                              for (final product in realItems) {
+                                await _quantity(product,TWApi.number(product['quantity'])+1);
+                              }
                             },
                             child: const TText(
                               'Tambah\nsemua',
@@ -949,7 +1006,7 @@ class _ReMarketPageState extends State<ReMarketPage> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 TText(
-                  product['name'] as String,
+                  _productLabel(product),
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
@@ -1187,7 +1244,7 @@ class _ReMarketPageState extends State<ReMarketPage> {
                                     children: [
                                       Expanded(
                                         child: TText(
-                                          product['name'] as String,
+                                          _productLabel(product),
                                           maxLines: 2,
                                           overflow: TextOverflow.ellipsis,
                                           style: TextStyle(

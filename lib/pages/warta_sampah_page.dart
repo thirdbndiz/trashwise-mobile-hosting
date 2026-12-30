@@ -101,18 +101,48 @@ class _WartaSampahPageState extends State<WartaSampahPage> {
     },
   ];
 
+  final _samples = <Map<String,dynamic>>[];
+  final _categoryDefaults = <Map<String,dynamic>>[];
+  List<Map<String,dynamic>> _mergeDemo(List<Map<String,dynamic>> real) {
+    final titles=real.map((a)=>TWApi.str(a['title']).trim().toLowerCase()).toSet();
+    return [
+      ...real,
+      for (final sample in _samples)
+        if (!titles.contains(TWApi.str(sample['title']).trim().toLowerCase()))
+          {...sample,'demo':true,'id':null,'title':"Contoh · ${sample['title']}",'views':'—'},
+    ];
+  }
   bool loading=true;
   String? loadError;
   @override
-  void initState(){super.initState();_loadArticles();}
+  void initState(){
+    super.initState();
+    _samples.addAll(articles.map((a)=>Map<String,dynamic>.from(a)));
+    _categoryDefaults.addAll(categories);
+    final initial=_mergeDemo([]);
+    articles..clear()..addAll(initial);
+    _loadArticles();
+  }
   Future<void> _loadArticles() async {
-    try{
+    if (mounted) setState(() { loading=true;loadError=null; });
+    try {
       final rows=TWApi.rows((await TWApi.get('/warta/sinkron/artikel?limit=100'))['data']).map(wartaMap).toList();
-      if(!mounted)return;
-      setState((){articles..clear()..addAll(rows);categories..clear()..add({'title':'Semua','icon':Icons.grid_view_rounded});
-        for(final cat in rows.map((e)=>e['category']).toSet()){categories.add({'title':cat,'icon':Icons.article_outlined});}
-        selectedCategory=0;loading=false;loadError=null;});
-    }catch(e){if(mounted)setState((){articles.clear();loading=false;loadError=e.toString();});}
+      if (!mounted) return;
+      final merged=_mergeDemo(rows);
+      setState(() {
+        articles..clear()..addAll(merged);
+        categories..clear()..addAll(_categoryDefaults);
+        final existing=categories.map((c)=>c['title']).toSet();
+        for (final cat in articles.map((a)=>a['category']).toSet()) {
+          if(existing.add(cat)) categories.add({'title':cat,'icon':Icons.article_outlined});
+        }
+        selectedCategory=0;loading=false;loadError=null;
+      });
+    } catch (_) {
+      if(mounted)setState(()=>loadError='Artikel server belum dapat dimuat. Artikel contoh tetap tersedia.');
+    } finally {
+      if(mounted)setState(()=>loading=false);
+    }
   }
   @override
   void dispose() {
@@ -135,7 +165,6 @@ class _WartaSampahPageState extends State<WartaSampahPage> {
 
   @override
   Widget build(BuildContext context) {
-    if(loading || loadError!=null)return Scaffold(appBar:AppBar(title:const Text('Warta Sampah')),body:Center(child:loading?const CircularProgressIndicator():Column(mainAxisSize:MainAxisSize.min,children:[Text(loadError!),TextButton(onPressed:(){setState(()=>loading=true);_loadArticles();},child:const Text('Coba lagi'))])));
     final isWide = MediaQuery.sizeOf(context).width >= 760;
     final horizontal = isWide ? 34.0 : 18.0;
 
@@ -144,6 +173,14 @@ class _WartaSampahPageState extends State<WartaSampahPage> {
       body: SafeArea(
         child: CustomScrollView(
           slivers: [
+            if (loading || loadError != null)
+              SliverToBoxAdapter(child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 6),
+                child: loading ? const LinearProgressIndicator() : Row(children: [
+                  Expanded(child: Text(loadError!,style: TextStyle(color: TW.muted,fontSize:12))),
+                  TextButton(onPressed:_loadArticles,child:const Text('Muat ulang')),
+                ]),
+              )),
             // Header terpisah agar tidak bertabrakan dengan foto banner.
             SliverToBoxAdapter(
               child: Padding(
@@ -461,7 +498,6 @@ class _WartaSampahPageState extends State<WartaSampahPage> {
                   height: isWide ? 180 : 118,
                   child: twImage(article['image'] as String,
                     fit: BoxFit.cover,
-                    filterQuality: FilterQuality.medium,
                     errorBuilder: (_, __, ___) => Container(
                       color: TW.pale,
                       child: Icon(article['icon'] as IconData, color: blue, size: 42),
@@ -651,7 +687,6 @@ class _WartaDetailPageState extends State<WartaDetailPage> {
                     twImage(article['image'] as String,
                       fit: BoxFit.cover,
                       alignment: const Alignment(0, -0.1),
-                      filterQuality: FilterQuality.high,
                       errorBuilder: (_, __, ___) => Container(
                         color: TW.pale,
                         child: const Icon(Icons.image_outlined, color: blue, size: 56),
